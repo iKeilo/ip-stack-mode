@@ -18,6 +18,7 @@ It is useful when a server has both IPv4 and IPv6, but you want to control which
   - `nftables`
   - `iptables/ip6tables`
   - reports `ufw` and `firewalld` status in diagnostics
+- Can install missing firewall userspace tools with `--install-deps`.
 - Installs a `systemd` service so the selected mode persists after reboot.
 - Provides status and uninstall commands.
 
@@ -81,6 +82,14 @@ sudo ./ip-stack-mode.sh --backend nft ipv4
 sudo ./ip-stack-mode.sh --backend iptables ipv4
 ```
 
+Install missing firewall tools:
+
+```sh
+sudo ./ip-stack-mode.sh --install-deps
+sudo ./ip-stack-mode.sh --install-deps nft
+sudo ./ip-stack-mode.sh --install-deps iptables
+```
+
 Check current status:
 
 ```sh
@@ -121,6 +130,16 @@ The service runs after the network and supported firewall services start, then r
   - `CODEX_IPV6_INBOUND_ONLY`
 
 For `ufw` and `firewalld`, the script works through the underlying nftables or iptables layer and shows their status in `--status`. If you manually reload `ufw` or `firewalld`, run the selected mode again if your distribution flushes direct rules.
+
+If the server does not have `ufw` or `firewalld`, the script can still work normally as long as `nft` or `iptables/ip6tables` is available.
+
+If the server has no supported firewall userspace tool at all, install one first:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/iKeilo/ip-stack-mode/main/ip-stack-mode.sh | sudo sh -s -- --install-deps
+```
+
+Supported package managers for dependency installation include `apt-get`, `dnf`, `yum`, `zypper`, `apk`, and `pacman`.
 
 ## License
 

@@ -26,6 +26,7 @@ Usage:
   $0 ipv4                    IPv4 outbound, IPv6 inbound/reply only
   $0 ipv6                    IPv6 outbound, IPv4 inbound/reply only
   $0 --backend auto|nft|iptables full|ipv4|ipv6
+  $0 --install-deps [auto|nft|iptables]
   $0 --apply                 Apply saved mode from ${CONFIG_PATH}
   $0 --status                Show current saved mode and firewall rules
   $0 --uninstall             Remove rules and systemd persistence
@@ -47,6 +48,64 @@ need_root() {
 
 find_cmd() {
   command -v "$1" 2>/dev/null || true
+}
+
+install_packages() {
+  if command -v apt-get >/dev/null 2>&1; then
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y "$@"
+  elif command -v yum >/dev/null 2>&1; then
+    yum install -y "$@"
+  elif command -v zypper >/dev/null 2>&1; then
+    zypper --non-interactive install "$@"
+  elif command -v apk >/dev/null 2>&1; then
+    apk add --no-cache "$@"
+  elif command -v pacman >/dev/null 2>&1; then
+    pacman -Sy --noconfirm "$@"
+  else
+    echo "ERROR: no supported package manager found. Please install nftables or iptables manually." >&2
+    exit 1
+  fi
+}
+
+install_deps() {
+  REQUESTED="${1:-auto}"
+  valid_backend "$REQUESTED" || {
+    echo "ERROR: invalid backend: $REQUESTED" >&2
+    exit 1
+  }
+
+  case "$REQUESTED" in
+    nft|auto)
+      if [ -z "$(find_cmd nft)" ]; then
+        echo "Installing nftables..."
+        install_packages nftables
+      else
+        echo "nftables is already available."
+      fi
+      ;;
+    iptables)
+      if [ -z "$(find_cmd iptables)" ] || [ -z "$(find_cmd ip6tables)" ]; then
+        echo "Installing iptables..."
+        install_packages iptables
+      else
+        echo "iptables and ip6tables are already available."
+      fi
+      ;;
+  esac
+}
+
+backend_missing_error() {
+  cat >&2 <<EOF
+ERROR: neither nft nor iptables/ip6tables was found.
+
+Install a supported firewall userspace tool first, or run:
+  $0 --install-deps
+
+EOF
+  exit 1
 }
 
 iptables4() {
@@ -129,8 +188,7 @@ detect_backend() {
       elif [ -n "$NFT_BIN" ]; then
         echo "nft"
       else
-        echo "ERROR: neither nft nor iptables/ip6tables was found." >&2
-        exit 1
+        backend_missing_error
       fi
       ;;
   esac
@@ -360,7 +418,16 @@ status() {
   echo
   echo "=== Firewall detection ==="
   printf 'Selected by auto: '
-  detect_backend auto
+  set +e
+  AUTO_BACKEND="$(detect_backend auto 2>&1)"
+  AUTO_RC=$?
+  set -e
+  if [ "$AUTO_RC" -eq 0 ]; then
+    echo "$AUTO_BACKEND"
+  else
+    echo "unavailable"
+    echo "$AUTO_BACKEND" | sed 's/^/  /'
+  fi
   printf 'nft: '
   if command -v nft >/dev/null 2>&1; then echo "available"; else echo "not found"; fi
   printf 'iptables: '
@@ -472,6 +539,9 @@ main() {
   fi
 
   case "${1:-}" in
+    --install-deps)
+      install_deps "${2:-$BACKEND}"
+      ;;
     "")
       interactive
       ;;
